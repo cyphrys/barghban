@@ -8,10 +8,10 @@ RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\BarghBan"
 SetCompressor /SOLID lzma
 ManifestDPIAware true
-VIProductVersion "1.4.2.0"
+VIProductVersion "1.5.0.0"
 VIAddVersionKey "ProductName" "BarghBan"
 VIAddVersionKey "FileDescription" "BarghBan Setup"
-VIAddVersionKey "FileVersion" "1.4.2"
+VIAddVersionKey "FileVersion" "1.5.0"
 VIAddVersionKey "LegalCopyright" "© 2026 Cyphrys"
 VIAddVersionKey "CompanyName" "Cyphrys"
 !define MUI_ICON "..\App\app.ico"
@@ -62,7 +62,7 @@ Section
   CreateShortcut "$DESKTOP\برق‌بان.lnk" "$INSTDIR\BarghBan.exe" "" "$INSTDIR\shield.ico"
   WriteRegStr HKCU "${KEY}" "DisplayName" "برق‌بان (BarghBan)"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\shield.ico"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.4.2"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.5.0"
   WriteRegStr HKCU "${KEY}" "Publisher" "Cyphrys"
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'

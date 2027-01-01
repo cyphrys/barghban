@@ -8,10 +8,11 @@ import java.time.ZoneOffset
 object Fa {
     /** Latin digits, Persian letter forms, no invisible direction marks. */
     fun normalize(s: String) = buildString(s.length) {
-        for (c in s) when (c) {
+        // Look-alike and joined letter forms first.
+        for (c in java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKC)) when (c) {
             in '۰'..'۹' -> append('0' + (c - '۰')); in '٠'..'٩' -> append('0' + (c - '٠'))
-            'ي', 'ى' -> append('ی'); 'ك' -> append('ک'); '：' -> append(':'); '\u00A0' -> append(' ')
-            '\u200C', '\u200E', '\u200F', '\u061C', '\uFEFF', in '\u202A'..'\u202E', in '\u2066'..'\u2069' -> {}
+            'ي', 'ى', 'ے' -> append('ی'); 'ك' -> append('ک'); 'ہ', 'ە' -> append('ه'); '：', '∶', '꞉' -> append(':'); '–', '—', '−', '‐', '‑' -> append('-'); '⁄', '∕' -> append('/'); '\u00A0', '\t' -> append(' ')
+            '\u0640', '\u0670', '\u00AD', '\u200B', '\u200D', '\u2060', '\uFE0F', in '\u064B'..'\u065F', '\u200C', '\u200E', '\u200F', '\u061C', '\uFEFF', in '\u202A'..'\u202E', in '\u2066'..'\u2069' -> {}
             else -> append(c)
         }
     }
@@ -30,6 +31,7 @@ object IranTime {
     fun daysIn(y: Int, m: Int) = if (m <= 6) 31 else if (m <= 11) 30 else if (leap(y)) 30 else 29
     fun firstDay(y: Int): LocalDate { var d = LocalDate.of(2021, 3, 21).toEpochDay(); for (i in 1400 until y) d += if (leap(i)) 366 else 365; return LocalDate.ofEpochDay(d) }
     fun toInstant(y: Int, m: Int, d: Int, h: Int, min: Int): Instant? {
+        if (y in 2021..2100) return if (m !in 1..12 || d < 1 || d > java.time.YearMonth.of(y, m).lengthOfMonth() || min !in 0..59 || h !in 0..24 || (h == 24 && min != 0)) null else LocalDate.of(y, m, d).atStartOfDay().plusMinutes(h * 60L + min).toInstant(offset)
         if (y !in 1400..1470 || m !in 1..12 || d < 1 || d > daysIn(y, m) || min !in 0..59 || h !in 0..24 || (h == 24 && min != 0)) return null
         val day = firstDay(y).toEpochDay() + (if (m <= 7) (m - 1) * 31 else 186 + (m - 7) * 30) + d - 1
         return LocalDate.ofEpochDay(day).atStartOfDay().plusMinutes(h * 60L + min).toInstant(offset)
@@ -46,64 +48,9 @@ object IranTime {
     fun local(t: Instant, z: ZoneId = ZoneId.systemDefault()) = t.atZone(z).let { Fa.digits("%02d:%02d".format(java.util.Locale.ROOT, it.hour, it.minute)) }
 }
 
-data class Outage(val start: Instant, val end: Instant, val manual: Boolean = false, val reason: String = "", val skipped: Boolean = false, val muted: Boolean = false) {
+data class Outage(val start: Instant, val end: Instant, val manual: Boolean = false, val reason: String = "", val skipped: Boolean = false, val muted: Boolean = false, val name: String = "", val bill: String = "") {
     val id get() = start.epochSecond / 60
     fun overlaps(o: Outage) = start < o.end && o.start < end
-}
-
-object Parser {
-    private val name = Regex("""مشترک\s*محترم\s*:\s*([^\n]+)""")
-    private val date = Regex("""تاریخ[^\n:]*قطع\s*برق\s*:\s*([0-9]{4})\s*[/\-.]\s*([0-9]{1,2})\s*[/\-.]\s*([0-9]{1,2})""")
-    private val from = Regex("""ساعت\s*شروع[^\n:]*:\s*([0-9]{1,2})\s*:\s*([0-9]{2})""")
-    private val to = Regex("""ساعت\s*پایان[^\n:]*:\s*([0-9]{1,2})\s*:\s*([0-9]{2})""")
-    private val why = Regex("""علت\s*قطع\s*برق\s*:\s*([^\n]+)""")
-    private val labels = Regex("""(مشترک\s*محترم\s*:|شناسه\s*قبض\s*:|تاریخ[^\n:]{0,20}قطع\s*برق\s*:|ساعت\s*شروع|ساعت\s*پایان|علت\s*قطع\s*برق\s*:|از\s*صبر\s*و)""")
-    private fun clean(s: String) = Fa.normalize(s).replace("*", "").replace("…", "").trim(' ', '\r', '\t', '.', '،')
-
-    /** The name must match on the subscriber line itself; the company line contains the same letters and must never count. */
-    fun parse(message: String, nameEnding: String): List<Outage> {
-        val want = clean(nameEnding)
-        if (message.isBlank() || message.length > 20_000 || want.isEmpty()) return emptyList()
-        val t = labels.replace(Fa.normalize(message)) { "\n" + it.value }; val names = name.findAll(t).toList(); val out = ArrayList<Outage>()
-        names.forEachIndexed { i, n ->
-            if (!clean(n.groupValues[1]).endsWith(want)) return@forEachIndexed
-            val block = t.substring(n.range.first, names.getOrNull(i + 1)?.range?.first ?: t.length); val dates = date.findAll(block).toList()
-            val reason = why.find(block)?.groupValues?.get(1)?.trim(' ', '*', '\r').orEmpty()
-            dates.forEachIndexed inner@{ k, d ->
-                val part = block.substring(d.range.first, dates.getOrNull(k + 1)?.range?.first ?: block.length)
-                val a = from.findAll(part).toList(); val b = to.findAll(part).toList(); if (a.size != b.size) return@inner
-                fun at(m: MatchResult) = IranTime.toInstant(d.groupValues[1].toInt(), d.groupValues[2].toInt(), d.groupValues[3].toInt(), m.groupValues[1].toInt(), m.groupValues[2].toInt())
-                for (j in a.indices) {
-                    val s = at(a[j]) ?: continue; var e = at(b[j]) ?: continue
-                    if (e <= s) e = e.plusSeconds(86_400); if (e.epochSecond - s.epochSecond > 16 * 3600) continue
-                    out += Outage(s, e, reason = reason)
-                }
-            }
-        }
-        return out
-    }
-    private val anyDate = Regex("""[0-9]{4}\s*[/\-.]\s*[0-9]{1,2}\s*[/\-.]\s*[0-9]{1,2}""")
-    /** The chat opened but its newest notice could not be understood, so "no outage" would be a guess. */
-    fun unreadable(texts: List<String>, nameEnding: String): Boolean {
-        if (texts.isEmpty()) return true
-        for (t in texts.asReversed()) {
-            if (parse(t, nameEnding).isNotEmpty()) return false
-            val n = Fa.normalize(t); val m = name.find(n)
-            if (if (m != null) clean(m.groupValues[1]).endsWith(clean(nameEnding)) else anyDate.containsMatchIn(n)) return true
-        }
-        return false
-    }
-    /** A newer message replaces a coming outage it overlaps; separate times on one day are both kept. */
-    fun merge(known: List<Outage>, incoming: List<Outage>, now: Instant): List<Outage> {
-        val fresh = ArrayList<Outage>(); for (n in incoming) { fresh.removeAll { it.manual == n.manual && it.overlaps(n) }; fresh += n } // old and corrected notice are both still in the chat
-        val list = known.toMutableList()
-        for (n in fresh) {
-            val i = list.indexOfFirst { it.id == n.id }
-            if (i >= 0) { if (!list[i].manual || n.manual) list[i] = n.copy(skipped = list[i].skipped, muted = list[i].muted); continue }
-            list.removeAll { !it.manual && !n.manual && it.start > now && it.overlaps(n) }; list += n
-        }
-        return list.sortedBy { it.start }
-    }
 }
 
 /** When Bale may be opened again. One good check is enough for every day it already covers, two days at most. */

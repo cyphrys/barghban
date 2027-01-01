@@ -54,7 +54,8 @@ class MainActivity : ComponentActivity() {
     DisposableEffect(Unit) { val l = store.listen { s = store.load() }; onDispose { store.unlisten(l) } }
     LaunchedEffect(Unit) { while (true) { clock.value = Instant.now(); delay(1000 - System.currentTimeMillis() % 1000) } }
     fun check() { if (s.enabled && !busy && s.uid.isNotEmpty()) scope.launch { busy = true; try { Bale.check(c.applicationContext) } finally { busy = false } } }
-    LaunchedEffect(Unit) { if (s.enabled && (s.result != "ok" || Instant.now() >= CheckPlan.next(Instant.now(), s.lastOk, s.outages))) check() }
+    LaunchedEffect(s.name) { if (s.enabled && s.uid.isNotEmpty() && s.lastOk == 0L && s.result == "none") check() } // another subscriber was chosen
+    LaunchedEffect(Unit) { if (s.enabled && (!s.good || Instant.now() >= CheckPlan.next(Instant.now(), s.lastOk, s.outages))) check() }
     fun change(f: (Settings) -> Settings) { s = store.update(f); Alarms.schedule(c); if (!s.enabled) c.getSystemService(NotificationManager::class.java).cancel(Alarms.NOTE) }
     val o by remember { derivedStateOf { if (s.enabled) Schedule.coming(s.outages, clock.value) else null } }; val during by remember { derivedStateOf { o?.let { it.start <= clock.value } == true } }; val red by remember { derivedStateOf { o?.let { !during && it.start.epochSecond - clock.value.epochSecond <= s.warn * 60 } == true } }
 
@@ -101,11 +102,11 @@ class MainActivity : ComponentActivity() {
 @Composable private fun Seconds(left: () -> Long, wide: Dp) { val n = left(); Countdown(n, minOf(wide / (if (n >= 3600) HOURS else MINUTES), 68.dp)) }
 
 @Composable fun Status(s: Settings, now: Instant, busy: Boolean, check: () -> Unit) {
-    val c = LocalContext.current; val bad = s.result == "login" || s.result == "failed" || s.result == "unreadable"
+    val c = LocalContext.current; val bad = s.result == "login" || s.result == "failed" || s.result == "unreadable" || s.result == "others"
     Card { Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        val txt = when { busy -> "در حال خواندن پیام‌های ربات برق…"; s.result == "login" -> "نشست بله بسته شده؛ دوباره وارد شوید"; s.result == "failed" -> "بررسی بله ممکن نشد؛ دوباره تلاش می‌شود"; s.result == "unreadable" -> "گفت‌وگو باز شد ولی پیام خاموشی خوانده نشد"; else -> "بله بررسی شد" + CheckPlan.next(now, s.lastOk, s.outages).let { n -> val z = ZoneId.systemDefault(); val a = n.atZone(z).toLocalDate().toEpochDay() - now.atZone(z).toLocalDate().toEpochDay(); if (n <= now) "" else "؛ بعدی " + when (a) { 0L -> IranTime.local(n); 1L -> "فردا"; else -> "پس‌فردا" } } }
+        val txt = when { busy -> "در حال خواندن پیام‌های ربات برق…"; s.result == "login" -> "نشست بله بسته شده؛ دوباره وارد شوید"; s.result == "failed" -> "بررسی بله ممکن نشد؛ دوباره تلاش می‌شود"; s.result == "unreadable" -> "گفت‌وگو باز شد ولی پیام خاموشی خوانده نشد"; s.result == "others" -> "پیامی به نام «${Who.show(s.name)}» نیست؛ مشترک را انتخاب کنید"; s.result == "none" -> "بله هنوز بررسی نشده است"; else -> (if (s.result == "empty") "بله بررسی شد؛ هنوز پیام خاموشی نیست" else "بله بررسی شد") + CheckPlan.next(now, s.lastOk, s.outages).let { n -> val z = ZoneId.systemDefault(); val a = n.atZone(z).toLocalDate().toEpochDay() - now.atZone(z).toLocalDate().toEpochDay(); if (n <= now) "" else "؛ بعدی " + when (a) { 0L -> IranTime.local(n); 1L -> "فردا"; else -> "پس‌فردا" } } }
         Column(Modifier.weight(1f).padding(end = 12.dp)) { T(txt, 14.sp, if (bad) Warm else Ink, FontWeight.Medium); if (s.lastOk > 0) T("آخرین بررسی ${Instant.ofEpochSecond(s.lastOk).let { (if (IranTime.date(it) == IranTime.date(now)) "امروز " else IranTime.longDate(it) + "، ") + IranTime.local(it) }}", 12.5.sp, Quiet) }
-        if (s.result == "login") Main("ورود به بله") { c.startActivity(Intent(c, BaleActivity::class.java)) } else Side("بررسی دوباره", on = !busy && s.enabled, click = check)
+        if (s.result == "login" || s.result == "others") Main(if (s.result == "login") "ورود به بله" else "انتخاب") { c.startActivity(Intent(c, BaleActivity::class.java)) } else Side("بررسی دوباره", on = !busy && s.enabled, click = check)
     } }
 }
 
@@ -124,15 +125,13 @@ fun android.content.Context.open(url: String) { try { startActivity(Intent(Inten
 
 /** First run: three steps in order. The next one is open, finished ones are ticked. */
 @Composable fun Setup(s: Settings, change: ((Settings) -> Settings) -> Unit) {
-    val c = LocalContext.current; var name by remember { mutableStateOf(s.name) }; var short by remember { mutableStateOf(false) }; val named = s.name.isNotEmpty()
+    val c = LocalContext.current
     @Composable fun Step(n: String, done: Boolean, open: Boolean, title: String, sub: String, act: @Composable () -> Unit = {}) = Row(Modifier.padding(bottom = 18.dp)) {
         Box(Modifier.size(30.dp).clip(CircleShape).background(if (done || open) Accent else SolidColor(Clear)).border(1.5.dp, Color(0x99FFFFFF), CircleShape), Alignment.Center) { T(if (done) "✓" else n, 14.sp, if (done || open) Night else Quiet, FontWeight.Bold) }
         Column(Modifier.padding(start = 12.dp).weight(1f)) { T(title, 16.sp, Ink, FontWeight.Bold); T(sub, 13.sp, Quiet); if (open) { Spacer(Modifier.height(8.dp)); act() } } }
     Card(pad = PaddingValues(16.dp, 18.dp, 16.dp, 2.dp)) {
-        Step("۱", named, !named, "نام مشترک", if (named) "فقط پیام‌هایی خوانده می‌شود که نام مشترکشان به «${s.name}» ختم شود. در تنظیمات عوض می‌شود." else "ربات نام شما را نیمه‌پنهان می‌نویسد، مثل «****مونه». فقط حروف بعد از ستاره‌ها را بنویسید.") {
-            OutlinedTextField(name, { name = it.take(40); short = false }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp), colors = fields(), textStyle = androidx.compose.ui.text.TextStyle(fontFamily = Estedad, fontSize = 16.sp, color = Ink)); if (short) T("دست‌کم دو حرف آخر نام را بنویسید.", 13.sp, Bad, FontWeight.Medium); Spacer(Modifier.height(8.dp))
-            Main("ذخیره") { val n = name.replace("*", "").trim(); if (n.length >= 2) change { it.copy(name = n) } else short = true } }
-        Step("۲", false, named, "اتصال به بله", "وارد بله شوید و گفت‌وگوی ربات برق را باز کنید. ورود شما فقط روی همین گوشی می‌ماند.") { Main("اتصال به بله") { c.startActivity(Intent(c, BaleActivity::class.java)) } }
+        Step("۱", false, true, "اتصال به بله", "وارد بله شوید و گفت‌وگوی ‎@barghemanbot‎ را باز کنید. ورود شما فقط روی همین گوشی می‌ماند.") { Main("اتصال به بله") { c.startActivity(Intent(c, BaleActivity::class.java)) } }
+        Step("۲", false, false, "انتخاب مشترک", "برق‌بان نام مشترک‌ها را از پیام‌ها پیدا می‌کند و بالای همان صفحه نشان می‌دهد. نام خود را بزنید؛ لازم نیست چیزی بنویسید.")
         Step("۳", false, false, "آزمایش هشدار", "بعد از اتصال، در تنظیمات یک هشدار نمونه ببینید.")
     }
 }
@@ -180,7 +179,7 @@ fun android.content.Context.open(url: String) { try { startActivity(Intent(Inten
     val next = s.outages.filter { it.end > now }; val past = s.outages.filter { it.end <= now }.reversed().take(30)
     Card {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Head("پیش رو"); Side("افزودن دستی", on = !add) { add = true } }
-        if (next.isEmpty()) T("خاموشی پیش رو ندارید. می‌توانید چند خاموشی برای یک روز اضافه کنید.", 14.sp, Quiet, m = Modifier.padding(vertical = 10.dp))
+        if (next.isEmpty()) T("خاموشی ثبت‌شده‌ای ندارید. اگر ربات، خاموشی منطقهٔ شما را اعلام نمی‌کند، آن را دستی اضافه کنید.", 14.sp, Quiet, m = Modifier.padding(vertical = 10.dp))
         next.forEachIndexed { i, o -> if (i > 0) Line(); Column(Modifier.padding(vertical = 12.dp)) { T("${IranTime.longDate(o.start)}، ${IranTime.local(o.start)} تا ${IranTime.local(o.end)}", 16.sp, if (o.skipped) Quiet else Ink, FontWeight.Bold); T((if (IranTime.sameClock(o.start)) "" else "به وقت ایران ${IranTime.clock(o.start)} تا ${IranTime.clock(o.end)}. ") + (if (o.manual) "دستی" else "از پیام بله") + (if (o.reason.isNotEmpty()) "، ${o.reason}" else "") + (if (o.muted) ". هشدار خاموش است" else ""), 13.sp, Quiet); Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { if (o.manual) Side("حذف") { change { it.copy(outages = it.outages.filter { x -> x.id != o.id }) } } else Side(if (o.skipped) "دوباره دنبال کن" else "نادیده بگیر") { change { it.copy(outages = it.outages.map { x -> if (x.id == o.id) x.copy(skipped = !x.skipped) else x }) } }; if (o.muted && !o.skipped) Side("هشدار را روشن کن") { change { it.copy(outages = it.outages.map { x -> if (x.id == o.id) x.copy(muted = false) else x }) } } } } }
     }
@@ -192,20 +191,20 @@ fun android.content.Context.open(url: String) { try { startActivity(Intent(Inten
     @Composable fun F(v: String, l: String, mod: Modifier, lines: Int = 1, set: (String) -> Unit) = OutlinedTextField(v, set, mod, label = { Text(l, fontFamily = Estedad) }, singleLine = lines == 1, minLines = lines, maxLines = lines + 1, shape = RoundedCornerShape(14.dp), colors = fields(), textStyle = androidx.compose.ui.text.TextStyle(fontFamily = Estedad, fontSize = 16.sp, color = Ink, textAlign = if (lines == 1) TextAlign.Center else TextAlign.Start))
     Card { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         T("ساعت‌ها را به وقت ایران بنویسید", 16.sp, Ink, FontWeight.Bold); F(date, "تاریخ", Modifier.fillMaxWidth()) { date = it }; Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { F(a, "شروع", Modifier.weight(1f)) { a = it }; F(b, "پایان", Modifier.weight(1f)) { b = it } }
-        F(msg, "یا متن کامل پیام ربات", Modifier.fillMaxWidth(), 3) { msg = it }; if (err.isNotEmpty()) T(err, 14.sp, Bad, FontWeight.Medium)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Main("افزودن خاموشی") { val got = if (msg.isNotBlank()) Parser.parse(msg, s.name) else Parser.parse("مشترک محترم: دستی\nتاریخ احتمالی قطع برق: $date\nساعت شروع قطع برق: $a\nساعت پایان قطع برق: $b", "دستی"); err = when { msg.isNotBlank() && s.name.isEmpty() -> "اول حروف آخر نام مشترک را در تنظیمات بنویسید."; got.isEmpty() && msg.isNotBlank() -> "پیام خاموشی با نام مشترکی که به «${s.name}» ختم شود پیدا نشد."; got.isEmpty() -> "تاریخ را مثل ۱۴۰۵/۱۰/۰۶ و ساعت را مثل ۱۵:۰۰ بنویسید."; got.all { it.end <= Instant.now() } -> "این خاموشی گذشته است؛ تاریخ و ساعت را بررسی کنید."; else -> { save(got.map { it.copy(manual = true) }); "" } } }; Side("انصراف", click = close) }
+        F(msg, "یا متن پیام ربات، پیامک یا سایت", Modifier.fillMaxWidth(), 3) { msg = it }; if (err.isNotEmpty()) T(err, 14.sp, Bad, FontWeight.Medium)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Main("افزودن خاموشی") { val got = if (msg.isNotBlank()) Parser.parsePasted(msg, s.name) else Parser.parsePasted("تاریخ احتمالی قطع برق: $date\nساعت شروع قطع برق: $a\nساعت پایان قطع برق: $b", Who.ALL); err = when { got.isEmpty() && msg.isNotBlank() -> "در این متن، تاریخ و ساعت خاموشی پیدا نشد. آن‌ها را در کادرهای بالا بنویسید."; got.isEmpty() -> "تاریخ را مثل ۱۴۰۵/۱۰/۰۶ و ساعت را مثل ۱۵:۰۰ بنویسید."; got.all { it.end <= Instant.now() } -> "این خاموشی گذشته است؛ تاریخ و ساعت را بررسی کنید."; else -> { save(got.map { it.copy(manual = true) }); "" } } }; Side("انصراف", click = close) }
     } }
 }
 
 @Composable fun Options(s: Settings, change: ((Settings) -> Settings) -> Unit) {
-    val c = LocalContext.current; var name by remember { mutableStateOf(s.name) }; var sent by remember { mutableStateOf(false) }; var ask by remember { mutableStateOf(false) }
+    val c = LocalContext.current; var name by remember(s.name) { mutableStateOf(Who.show(s.name)) }; var sent by remember { mutableStateOf(false) }; var ask by remember { mutableStateOf(false) }
     @Composable fun R(t: String, sub: String, side: @Composable () -> Unit) { Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) { Column(Modifier.weight(1f).padding(end = 12.dp)) { T(t, 16.sp, Ink, FontWeight.Medium); T(sub, 13.sp, Quiet) }; side() } }
     Card { Head("هشدار")
     R("شروع هشدارها", "از این زمان، هر دقیقه یک هشدار قرمز می‌آید.") { Row(verticalAlignment = Alignment.CenterVertically) { Side("−", on = s.warn > 2) { change { it.copy(warn = it.warn - 1) } }; T(Fa.digits(s.warn), 18.sp, Ink, FontWeight.Bold, Modifier.width(38.dp).wrapContentWidth()); Side("+", on = s.warn < 60) { change { it.copy(warn = it.warn + 1) } } } }
     Line(); R("صدای هشدار", "حتی در حالت بی‌صدا با صدای زنگ ساعت پخش می‌شود.") { Toggle(s.sound, "", "صدای هشدار") { v -> change { it.copy(sound = v) } } }
     Line(); R("آزمایش هشدار", if (sent) "تا ۵ ثانیهٔ دیگر می‌آید. گوشی را قفل کنید تا هشدار تمام‌صفحه را ببینید." else "یک هشدار نمونه، ۵ ثانیه بعد.") { Side("آزمایش") { sent = true; Alarms.test(c) } } }
     Card { Head("پیام‌های بله")
-    Column(Modifier.padding(vertical = 12.dp)) { T("نام مشترک به این ختم شود", 16.sp, Ink, FontWeight.Medium); T("فقط سطر «مشترک محترم» پیام بررسی می‌شود.", 13.sp, Quiet); OutlinedTextField(name, { name = it.take(40); val n = it.replace("*", "").trim(); if (n.length >= 2) change { x -> x.copy(name = n) } }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp), colors = fields(), textStyle = androidx.compose.ui.text.TextStyle(fontFamily = Estedad, fontSize = 16.sp, color = Ink)) }
+    Column(Modifier.padding(vertical = 12.dp)) { val typed = Who.clean(name); val new = name.trim() != Who.show(s.name) && typed.isNotEmpty(); T("مشترک", 16.sp, Ink, FontWeight.Medium); T("نام یا شناسهٔ قبض. نام شهر را ننویسید. اگر مطمئن نیستید، از پیام‌ها انتخاب کنید.", 13.sp, Quiet); Spacer(Modifier.height(8.dp)); OutlinedTextField(name, { name = it.take(120) }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp), colors = fields(), textStyle = androidx.compose.ui.text.TextStyle(fontFamily = Estedad, fontSize = 16.sp, color = Ink)); Spacer(Modifier.height(8.dp)); Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { if (new) Main("ذخیره") { change { it.who(typed) } }; Side("انتخاب از پیام‌ها") { c.startActivity(Intent(c, BaleActivity::class.java)) } } }
     if (s.uid.isNotEmpty()) { Line(); Column(Modifier.padding(vertical = 12.dp)) { T("نشست بله", 16.sp, Ink, FontWeight.Medium); T("ورود شما فقط روی همین گوشی نگه داشته می‌شود.", 13.sp, Quiet); Spacer(Modifier.height(8.dp)); Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Side("باز کردن بله") { c.startActivity(Intent(c, BaleActivity::class.java)) }; Side("خروج و پاک کردن", Bad) { ask = true } } } } }
     Card { Head("دربارهٔ برق‌بان")
     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) { Image(painterResource(R.drawable.cyphrys), null, Modifier.size(56.dp).clip(CircleShape)); Column(Modifier.padding(start = 14.dp)) { T("ساختهٔ Cyphrys", 17.sp, Ink, FontWeight.Bold); T("نسخهٔ ${Fa.digits(BuildConfig.VERSION_NAME)}، رایگان و متن‌باز", 13.sp, Quiet) } }

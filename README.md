@@ -29,7 +29,8 @@ BarghBan opens your chat with the bot in its own window, reads the outage times 
 The phone app gives the same alerts, full screen on a locked phone. It does not control your PC.
 
 - **Your own times.** Every time above can be changed. One button keeps the PC on for a single outage, and one switch turns everything off.
-- **Several outages a day.** Each one is handled separately. You can also add one by hand.
+- **Several outages a day.** Each one is handled separately. You can also add one by hand, or paste a text message or a line from your electricity company's site.
+- **Any name or city.** You pick your subscriber from the messages, by name or bill number. Nothing has to be typed.
 - **Always Iran time.** Bot times are read as UTC+3:30 and also shown in your local time if you live elsewhere. Your clock is never changed.
 - **Light.** Once today's notice is found, Bale is not opened again until the first day not yet covered, two days at most.
 - **Honest.** If Bale cannot be read, it says so instead of showing "no outage".
@@ -45,8 +46,8 @@ The phone app gives the same alerts, full screen on a locked phone. It does not 
 You need 64-bit Windows 10 or 11 and the free [.NET Desktop Runtime 10 (x64)](https://dotnet.microsoft.com/download/dotnet/10.0).
 
 1. Download `BarghBan-Setup.exe` from the [newest release](https://github.com/cyphrys/barghban/releases/latest) and run it. It needs no administrator rights. The file has no paid certificate, so Windows may ask whether to run it.
-2. Type the last letters of the subscriber name, exactly as they appear after the stars in the bot's message.
-3. Sign in to Bale in BarghBan's window, open the bot's chat and press «همین گفت‌وگو را دنبال کن».
+2. Press «اتصال به بله», sign in to Bale in BarghBan's window and open the bot's chat.
+3. BarghBan lists the subscribers it finds in the messages. Press yours. If the bot has not sent a notice yet, press «همین گفت‌وگو را دنبال کن»; the first one is read when it arrives.
 4. Run the test in «تنظیمات». It shows every step in under a minute and closes nothing.
 
 BarghBan then starts with Windows and waits next to the clock.
@@ -65,7 +66,8 @@ You need Android 8 or newer. Open `BarghBan.apk` from the [newest release](https
 ### Good to know
 
 - If the bot changes a notice after it was read, BarghBan sees that only at its next check. Press «بررسی دوباره» to look right away.
-- If Bale or the bot changes its page or message format, reading can stop working until an update.
+- BarghBan understands many wordings, dates and time formats. If a message still cannot be read, it says so; please [open an issue](https://github.com/cyphrys/barghban/issues) with the text, without your name and bill number.
+- In some provinces the bot does not announce every outage. Add those by hand.
 - The shutdown steps are tested with simulated outages. Save your work when the first alert comes, and don't rely on this app alone for anything critical.
 - This is an independent project. It is not connected to Bale, the bot or any electricity company.
 
@@ -103,7 +105,8 @@ You need Android 8 or newer. Open `BarghBan.apk` from the [newest release](https
 برنامهٔ گوشی همین هشدارها را می‌دهد و روی گوشی قفل‌شده تمام‌صفحه است. رایانه را کنترل نمی‌کند.
 
 - **زمان‌ها دست شماست.** همهٔ زمان‌های بالا عوض می‌شوند. با یک دکمه رایانه برای یک خاموشی روشن می‌ماند و با یک کلید همه‌چیز متوقف می‌شود.
-- **چند خاموشی در روز.** هرکدام جدا دنبال می‌شود. خاموشی را دستی هم می‌توانید اضافه کنید.
+- **چند خاموشی در روز.** هرکدام جدا دنبال می‌شود. خاموشی را دستی هم می‌توانید اضافه کنید، یا متن پیامک و سایت شرکت برق را بچسبانید.
+- **هر نام و هر شهر.** مشترک خود را از روی نام یا شناسهٔ قبض از میان پیام‌ها انتخاب می‌کنید. لازم نیست چیزی بنویسید.
 - **همیشه به وقت ایران.** ساعت‌های ربات به وقت ایران خوانده می‌شود و اگر جای دیگری باشید، به وقت محل شما هم نشان داده می‌شود. ساعت دستگاه هرگز تغییر نمی‌کند.
 - **سبک.** وقتی پیام امروز پیدا شد، بله تا اولین روزی که هنوز معلوم نیست دوباره باز نمی‌شود؛ حداکثر دو روز.
 - **روراست.** اگر بله خوانده نشود، همین را می‌گوید و به‌اشتباه نمی‌نویسد «خاموشی ندارید».
@@ -114,9 +117,9 @@ You need Android 8 or newer. Open `BarghBan.apk` from the [newest release](https
 
 ۱. فایل `BarghBan-Setup.exe` را از [تازه‌ترین نسخه](https://github.com/cyphrys/barghban/releases/latest) بگیرید و اجرا کنید. دسترسی مدیر نمی‌خواهد. چون گواهی پولی ندارد، ممکن است ویندوز بپرسد اجرا شود یا نه.
 
-۲. حروف آخر نام مشترک را همان‌طور که در پیام ربات بعد از ستاره‌ها آمده بنویسید.
+۲. «اتصال به بله» را بزنید، در پنجرهٔ برق‌بان وارد بله شوید و گفت‌وگوی ربات را باز کنید.
 
-۳. در پنجرهٔ برق‌بان وارد بله شوید، گفت‌وگوی ربات را باز کنید و «همین گفت‌وگو را دنبال کن» را بزنید.
+۳. برق‌بان نام مشترک‌هایی را که در پیام‌ها پیدا می‌کند نشان می‌دهد. نام خود را بزنید. اگر ربات هنوز پیامی نفرستاده، «همین گفت‌وگو را دنبال کن» را بزنید؛ اولین پیام که برسد خوانده می‌شود.
 
 ۴. در «تنظیمات» آزمایش را اجرا کنید. همهٔ مراحل را در کمتر از یک دقیقه نشان می‌دهد و چیزی را نمی‌بندد.
 
@@ -136,7 +139,8 @@ You need Android 8 or newer. Open `BarghBan.apk` from the [newest release](https
 ### خوب است بدانید
 
 - اگر ربات پیامی را بعد از خوانده شدن عوض کند، برق‌بان آن را در بررسی بعدی می‌بیند. برای دیدن فوری، «بررسی دوباره» را بزنید.
-- اگر بله یا ربات شکل صفحه یا پیام را عوض کند، خواندن پیام ممکن است تا به‌روزرسانی بعدی کار نکند.
+- برق‌بان شکل‌های گوناگون پیام، تاریخ و ساعت را می‌فهمد. اگر پیامی باز هم خوانده نشد، همین را می‌گوید؛ لطفاً متن آن را بدون نام و شناسهٔ قبض در [بخش Issues](https://github.com/cyphrys/barghban/issues) بفرستید.
+- در بعضی استان‌ها ربات همهٔ خاموشی‌ها را اعلام نمی‌کند. آن‌ها را دستی اضافه کنید.
 - مراحل خاموش شدن با خاموشی‌های شبیه‌سازی‌شده آزمایش شده است. با اولین هشدار کارتان را ذخیره کنید و برای کارهای حیاتی فقط به این برنامه تکیه نکنید.
 - این پروژه مستقل است و به بله، ربات یا هیچ شرکت برقی وابسته نیست.
 

@@ -54,6 +54,21 @@ Check("summer: gap to UTC+3 is 30 min", IranTime.LocalClock(summer[0].Start, abr
 Check("European clock-change day (28 Mar 2027)", IranTime.TryToUtc(1406, 1, 8, 15, 0, out var dst) && IranTime.LocalClock(dst, abroad) == "۱۴:۳۰");
 Check("30 Esfand only in leap year", IranTime.TryToUtc(1403, 12, 30, 1, 0, out _) && !IranTime.TryToUtc(1405, 12, 30, 1, 0, out _));
 
+// --- many wordings, shared with the Android tests
+var samples = new StreamReader(typeof(Program).Assembly.GetManifestResourceStream("messages.txt")!).ReadToEnd().Replace("\r", "");
+foreach (var part in samples.Split("\n### ").Skip(1))
+{
+    var cut = part.IndexOf('\n'); var head = part[..cut].Split('|').Select(x => x.Trim()).ToArray(); var body = part[(cut + 1)..].Trim();
+    var want = head[2].Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(x =>
+    {
+        var v = System.Text.RegularExpressions.Regex.Matches(x, "[0-9]+").Select(y => int.Parse(y.Value)).ToArray(); IranTime.TryToUtc(v[0], v[1], v[2], 0, 0, out var day);
+        return (day.AddHours(v[3]).AddMinutes(v[4]), day.AddHours(v[5]).AddMinutes(v[6]));
+    }).ToList();
+    List<(DateTimeOffset, DateTimeOffset)> Got(string m) => MessageParser.Parse(m, head[1]).Select(x => (x.Start, x.End)).ToList();
+    Check("wording: " + head[0] + " -> " + string.Join(", ", Got(body)), Got(body).SequenceEqual(want));
+    Check("wording in Persian digits: " + head[0], Got(Fa.Digits(body)).SequenceEqual(want));
+}
+
 // --- merge
 var now = U("2026-12-27T06:00:00");
 var moved = P(Msg.Replace("15:00", "16:00").Replace("17:00", "18:00"));
@@ -113,9 +128,25 @@ foreach (var lead in new[] { 30, 80, 100, 200, 290 })
 }
 Check("readable chat", !MessageParser.Unreadable([Msg], "مونه"));
 Check("only another subscriber is not an error", !MessageParser.Unreadable([Msg.Replace("**مونه", "**دیگر")], "مونه"));
-Check("changed time label is an error", MessageParser.Unreadable([Msg.Replace("ساعت شروع", "زمان آغاز")], "مونه"));
-Check("changed name label is an error", MessageParser.Unreadable([Msg.Replace("مشترک محترم", "مشترک گرامی")], "مونه"));
-Check("empty chat is an error", MessageParser.Unreadable([], "مونه"));
+Check("another time label is read too", !MessageParser.Unreadable([Msg.Replace("ساعت شروع", "زمان آغاز")], "مونه") && P(Msg.Replace("ساعت شروع", "زمان آغاز")).SequenceEqual(o));
+Check("times nobody can read are an error", MessageParser.Unreadable([Msg.Replace("15:00", "سه").Replace("17:00", "پنج")], "مونه"));
+Check("another name label is read too", P(Msg.Replace("مشترک محترم", "مشترک گرامی")).SequenceEqual(o));
+Check("a chat without notices is not an error", !MessageParser.Unreadable([], "مونه") && !MessageParser.OnlyOthers([], "مونه"));
+var other = Msg.Replace("**مونه", "**دیگر").Replace("12*****89", "55*****10");
+Check("a general announcement is not an error", !MessageParser.Unreadable([Msg, "اطلاعیه: خاموشی‌ها از تاریخ 1405/10/06 کمتر می‌شود. ساعت کاری تغییر نکرد."], "مونه"));
+Check("a name that fits nobody is reported", MessageParser.OnlyOthers([Msg, other], "شهرستان") && !MessageParser.OnlyOthers([Msg, other], "مونه"));
+Check("the chat offers its subscribers, newest first", MessageParser.People([Msg, other, Msg]) is [{ Entry: "**مونه" }, { Entry: "**دیگر" }]);
+Check("same name twice: offered by bill", MessageParser.People([Msg, Msg.Replace("12*****89", "77*****31")]) is [{ Entry: "77*****31" }, { Entry: "12*****89" }]);
+Check("every offered choice finds its own notice only", new[] { Msg, other, Msg.Replace("12*****89", "77*****31") } is var chat3 && MessageParser.People(chat3).All(p => chat3.Count(t => MessageParser.Parse(t, p.Entry).Count > 0) == 1));
+Check("no name at all: the whole chat is offered", MessageParser.People(["قطع برق 1405/10/06 ساعت 15:00 تا 17:00"]) is [{ Entry: Who.All }]);
+Check("two homes cut at overlapping times: both kept", MessageParser.Merge(MessageParser.Parse(Msg, "*"), MessageParser.Parse(other.Replace("15:00", "16:00").Replace("17:00", "18:00"), "*"), now).Count == 2);
+Check("pasted text counts under any name", MessageParser.ParsePasted(other, "مونه").Count == 1 && MessageParser.ParsePasted("1405/10/06 15:00 17:00", "").Count == 1 && MessageParser.ParsePasted(Msg + "\n" + other.Replace("15:00", "09:00").Replace("17:00", "11:00"), "مونه") is [var pm] && pm.Start == o[0].Start);
+Check("typed names are tidied", Who.Clean(" ****مونه ") == "مونه" && Who.Clean("*") == "" && Who.Clean("م") == "" && Who.Clean("12") == "" && Who.Clean("مونه, دیگر") == "مونه، دیگر");
+var rnd = new Random(7); var bits = new[] { "قطع برق", "خاموشی", "1405/10/06", "15:00", "تا", "ساعت", "شروع", "پایان", ":", "-", "و", "مشترک محترم:", "**", "مونه", "\n", " ", "6 دی", "99:99", "٫", "\ud800", "🔌", "نام", "12", "." };
+var clock = System.Diagnostics.Stopwatch.StartNew(); var sane = true;
+for (var i = 0; i < 20_000; i++) { var junk = string.Concat(Enumerable.Range(0, rnd.Next(1, 40)).Select(_ => bits[rnd.Next(bits.Length)])); foreach (var x in MessageParser.Parse(junk, "*").Concat(MessageParser.ParsePasted(junk, "مونه"))) sane &= x.End > x.Start && x.End - x.Start <= TimeSpan.FromHours(16); MessageParser.Unreadable([junk], "مونه"); MessageParser.People([junk]); }
+Check($"20,000 scrambled messages: no crash, no absurd outage ({clock.ElapsedMilliseconds} ms)", sane);
+clock.Restart(); foreach (var s in new[] { " ", "1", "ساعت ", "مشترک ", "15:00 ", "*", "قطع\n" }) MessageParser.Parse("قطع " + string.Concat(Enumerable.Repeat(s, 19_000 / s.Length)), "*"); Check($"huge repetitive text stays quick ({clock.ElapsedMilliseconds} ms)", clock.ElapsedMilliseconds < 4000);
 var late50 = Run(start.AddSeconds(-50), o, plan);
 Check("start 50 s before: warns, never shuts down", late50.rem.Count >= 1 && late50.close is null && late50.force is null);
 var during = Run(start.AddSeconds(10), o, plan);

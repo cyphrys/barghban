@@ -5,7 +5,7 @@ val signing = Properties().apply { System.getenv("BARGHBAN_SIGNING")?.let { file
 android {
     namespace = "app.barghban"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
-    defaultConfig { applicationId = "app.barghban"; minSdk = 26; targetSdk = 36; versionCode = 5; versionName = "1.4.0" }
+    defaultConfig { applicationId = "app.barghban"; minSdk = 26; targetSdk = 36; versionCode = 6; versionName = "1.5.0" }
     if (signing.isNotEmpty()) signingConfigs { create("own") { storeFile = file(signing.getProperty("storeFile")); storePassword = signing.getProperty("storePassword"); keyAlias = signing.getProperty("keyAlias"); keyPassword = signing.getProperty("keyPassword") } }
     buildTypes { release { isMinifyEnabled = true; isShrinkResources = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt")); signingConfigs.findByName("own")?.let { signingConfig = it } } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

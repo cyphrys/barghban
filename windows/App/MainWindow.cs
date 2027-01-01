@@ -75,7 +75,7 @@ public sealed class MainWindow : Window
         if (_tab == "list") { var minute = now.ToUnixTimeSeconds() / 20; if (minute != _drawn || _line.Dim == S.Enabled) { _drawn = minute; _line.Outages = S.Outages; _line.Now = now; _line.Dim = !S.Enabled; _line.InvalidateVisual(); } }
         _check.Foreground = _app.CheckBad && S.ChatUid != "" ? Ui.Warm : Ui.Quiet;
         Say(_check, _app.Checking ? "در حال خواندن پیام‌های ربات برق…" : _app.CheckText + (S.LastOk is { } l ? $"\nآخرین بررسی موفق {(l >= IranTime.DayStart(now) ? "امروز" : IranTime.LongDate(l))} ساعت {IranTime.LocalClock(l)}" : ""));
-        _again.Visibility = S.ChatUid == "" && S.NameEnding == "" ? Visibility.Collapsed : Visibility.Visible; // the setup steps come first
+        _again.Visibility = S.ChatUid == "" ? Visibility.Collapsed : Visibility.Visible; // the setup steps come first
         _again.Content = S.ChatUid == "" ? "اتصال به بله" : "بررسی دوباره"; _again.IsEnabled = !_app.Checking && (S.Enabled || S.ChatUid == "");
     }
     long _drawn; string _planSig = "";
@@ -96,9 +96,8 @@ public sealed class MainWindow : Window
         void Add(string n, int before) { var t = o.Start.AddMinutes(-before); l.Add((n, IranTime.LocalClock(t), now >= t)); }
         Add("شروع هشدارها", p.WarnMinutes); if (p.AutoShutdown && !o.KeepOn) { Add("بستن برنامه‌ها", p.CloseMinutes); Add("خاموش شدن رایانه", p.ForceMinutes); } Add("قطع برق", 0); return l;
     }
-    void Connect() { if (S.NameEnding == "") { _needName = true; Tab("list"); } else _app.ConnectBale(); }
-    bool _needName;
-    bool SetName(string typed) { var n = typed.Replace("*", "").Trim(); if (n.Length < 2) return false; if (n != S.NameEnding) { S.NameEnding = n; _app.Store.Save(); } _needName = false; return true; }
+    void Connect() => _app.ConnectBale();
+    bool SetName(string typed) { if (typed.Trim() == Who.Show(S.NameEnding)) return true; var n = Who.Clean(typed); if (n == "") return false; _app.SetWho(n); DropPage("list"); return true; }
     static FrameworkElement Gap(FrameworkElement e, double top = 0, double bottom = 14) { e.Margin = new(0, top, 0, bottom); return e; }
     /// A titled card whose rows are separated by thin lines.
     static Border Group(string title, IEnumerable<UIElement> rows)
@@ -111,17 +110,15 @@ public sealed class MainWindow : Window
     /// First run: three steps in order. The next one is open, finished ones are ticked.
     UIElement Setup()
     {
-        var p = new StackPanel(); var named = S.NameEnding != "";
+        var p = new StackPanel();
         void Step(string n, bool done, bool open, string title, string sub, UIElement? act)
         {
             var dot = new Border { Width = 30, Height = 30, CornerRadius = new(15), Background = done || open ? Ui.Accent : Brushes.Transparent, BorderBrush = Ui.Hex("#99FFFFFF"), BorderThickness = new(done || open ? 0 : 1.5), VerticalAlignment = VerticalAlignment.Top, Child = new TextBlock { Text = done ? "✓" : n, FontSize = 15, FontWeight = FontWeights.Bold, Foreground = done || open ? Ui.Dark : Ui.Quiet, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
             var body = Ui.Col(3, Ui.T(title, 17, Ui.Ink, FontWeights.Bold), Ui.T(sub, 14, Ui.Quiet)); if (act is FrameworkElement f && open) { f.Margin = new(0, 10, 0, 0); f.HorizontalAlignment = HorizontalAlignment.Left; body.Children.Add(f); }
             var d = new DockPanel { Margin = new(0, 0, 0, 20) }; body.Margin = new(16, 2, 0, 0); DockPanel.SetDock(dot, Dock.Left); d.Children.Add(dot); d.Children.Add(body); p.Children.Add(d);
         }
-        var box = new TextBox { Text = S.NameEnding, Width = 200 }; System.Windows.Automation.AutomationProperties.SetName(box, "پایان نام مشترک"); var err = Ui.T(_needName ? "اول این حروف را بنویسید تا فقط پیام‌های شما خوانده شود." : "", 14, Ui.Bad, FontWeights.Medium);
-        var save = Ui.B("ذخیره", "Primary", () => { if (SetName(box.Text)) Rebuild(); else err.Text = "دست‌کم دو حرف آخر نام را بنویسید."; });
-        Step("۱", named, !named, "نام مشترک", named ? $"فقط پیام‌هایی خوانده می‌شود که نام مشترکشان به «{S.NameEnding}» ختم شود. در تنظیمات عوض می‌شود." : "ربات نام شما را نیمه‌پنهان می‌نویسد، مثل «****مونه». فقط حروف بعد از ستاره‌ها را بنویسید.", Ui.Col(6, Ui.Row(10, box, save), err));
-        Step("۲", false, named, "اتصال به بله", "در پنجرهٔ برق‌بان وارد بله شوید و گفت‌وگوی ربات برق را باز کنید. ورود شما فقط روی همین رایانه می‌ماند.", Ui.B("اتصال به بله", "Primary", _app.ConnectBale));
+        Step("۱", false, true, "اتصال به بله", "در پنجرهٔ برق‌بان وارد بله شوید و گفت‌وگوی ‎@barghemanbot‎ را باز کنید. ورود شما فقط روی همین رایانه می‌ماند.", Ui.B("اتصال به بله", "Primary", _app.ConnectBale));
+        Step("۲", false, false, "انتخاب مشترک", "برق‌بان نام مشترک‌ها را از پیام‌ها پیدا می‌کند و بالای همان پنجره نشان می‌دهد. نام خود را بزنید؛ لازم نیست چیزی بنویسید.", null);
         Step("۳", false, false, "آزمایش هشدار", "بعد از اتصال، در تنظیمات همهٔ مراحل را در کمتر از یک دقیقه ببینید.", null);
         return Gap(Ui.Card(p, new(26, 24, 26, 6)));
     }
@@ -138,7 +135,7 @@ public sealed class MainWindow : Window
         if (S.ChatUid != "" && !_adding) { (_line.Parent as Panel)?.Children.Remove(_line); p.Children.Add(Gap(Ui.Card(Ui.Col(14, Ui.T("امروز، ساعت به ساعت", 17, Ui.Ink, FontWeights.Bold), _line), new(24, 20, 24, 14)))); }
         if (_adding) p.Children.Add(AddForm());
         var add = Ui.B("افزودن خاموشی دستی", "Plain", () => { _adding = true; Rebuild(); }); add.IsEnabled = !_adding; var rows = new List<UIElement>();
-        if (next.Count == 0) rows.Add(Item(Ui.T("خاموشی پیش رو ندارید. می‌توانید چند خاموشی برای یک روز اضافه کنید.", 15, Ui.Quiet), null));
+        if (next.Count == 0) rows.Add(Item(Ui.T("خاموشی ثبت‌شده‌ای ندارید. اگر ربات، خاموشی منطقهٔ شما را اعلام نمی‌کند، آن را دستی اضافه کنید.", 15, Ui.Quiet), null));
         foreach (var o in next)
         {
             var src = o.Source == OutageSource.Bale ? "از پیام بله" : "دستی"; if (o.Reason != "") src += $"، {o.Reason}";
@@ -165,13 +162,12 @@ public sealed class MainWindow : Window
         void Save()
         {
             List<Outage> got;
-            if (paste.Text.Trim() != "" && S.NameEnding == "") { msg.Text = "اول حروف آخر نام مشترک را در تنظیمات بنویسید."; return; }
-            if (paste.Text.Trim() != "") { got = MessageParser.Parse(paste.Text, S.NameEnding); if (got.Count == 0) { msg.Text = $"در این متن، پیام خاموشی با نام مشترکی که به «{S.NameEnding}» ختم شود پیدا نشد."; return; } }
-            else { got = MessageParser.Parse($"مشترک محترم: دستی\nتاریخ احتمالی قطع برق: {date.Text}\nساعت شروع قطع برق: {a.Text}\nساعت پایان قطع برق: {b.Text}", "دستی"); if (got.Count == 0) { msg.Text = "تاریخ را مثل ۱۴۰۵/۱۰/۰۶ و ساعت را مثل ۱۵:۰۰ بنویسید."; return; } }
+            if (paste.Text.Trim() != "") { got = MessageParser.ParsePasted(paste.Text, S.NameEnding); if (got.Count == 0) { msg.Text = "در این متن، تاریخ و ساعت خاموشی پیدا نشد. آن‌ها را در کادرهای بالا بنویسید."; return; } }
+            else { got = MessageParser.ParsePasted($"تاریخ احتمالی قطع برق: {date.Text}\nساعت شروع قطع برق: {a.Text}\nساعت پایان قطع برق: {b.Text}", Who.All); if (got.Count == 0) { msg.Text = "تاریخ را مثل ۱۴۰۵/۱۰/۰۶ و ساعت را مثل ۱۵:۰۰ بنویسید."; return; } }
             if (got.All(o => o.End <= DateTimeOffset.UtcNow)) { msg.Text = "این خاموشی گذشته است؛ تاریخ و ساعت را بررسی کنید."; return; }
             _adding = false; _app.AddManual(got.Select(o => o with { Source = OutageSource.Manual, Subscriber = "" }));
         }
-        var form = Ui.Col(12, Ui.T("ساعت‌ها را به وقت ایران بنویسید", 16, Ui.Ink, FontWeights.Bold), Ui.Row(10, Ui.T("تاریخ"), date, Ui.T("از"), a, Ui.T("تا"), b), Ui.T("یا متن کامل پیام ربات را اینجا بچسبانید"), paste, msg, Ui.Row(10, Ui.B("افزودن خاموشی", "Primary", Save), Ui.B("انصراف", "Plain", () => { _adding = false; Rebuild(); })));
+        var form = Ui.Col(12, Ui.T("ساعت‌ها را به وقت ایران بنویسید", 16, Ui.Ink, FontWeights.Bold), Ui.Row(10, Ui.T("تاریخ"), date, Ui.T("از"), a, Ui.T("تا"), b), Ui.T("یا متن پیام ربات، پیامک یا سایت شرکت برق را اینجا بچسبانید"), paste, msg, Ui.Row(10, Ui.B("افزودن خاموشی", "Primary", Save), Ui.B("انصراف", "Plain", () => { _adding = false; Rebuild(); })));
         return Gap(Ui.Card(form));
     }
     UIElement Settings()
@@ -198,8 +194,8 @@ public sealed class MainWindow : Window
         var test = Ui.B(_app.Testing ? "در حال آزمایش" : "شروع آزمایش", "Plain", () => { _app.RunTest(); Rebuild(); }); test.IsEnabled = !_app.Testing;
         Add("آزمایش هشدار", "همهٔ مراحل را در کمتر از یک دقیقه نشان می‌دهد. رایانه خاموش نمی‌شود و برنامه‌ای بسته نمی‌شود.", test);
         Close("این رایانه");
-        var name = new TextBox { Text = S.NameEnding, Width = 140 }; System.Windows.Automation.AutomationProperties.SetName(name, "پایان نام مشترک"); name.LostFocus += (_, _) => { if (!SetName(name.Text)) name.Text = S.NameEnding; };
-        Add("نام مشترک به این ختم شود", "فقط پیام‌هایی پذیرفته می‌شوند که سطر «مشترک محترم» آن‌ها به این حروف ختم شود.", name);
+        var name = new TextBox { Text = Who.Show(S.NameEnding), Width = 190 }; System.Windows.Automation.AutomationProperties.SetName(name, "نام مشترک یا شناسهٔ قبض"); name.LostFocus += (_, _) => { if (!SetName(name.Text)) name.Text = Who.Show(S.NameEnding); };
+        Add("مشترک", "نام یا شناسهٔ قبض. نام شهر را ننویسید. اگر مطمئن نیستید، از پیام‌ها انتخاب کنید.", Ui.Row(10, name, Ui.B("انتخاب از پیام‌ها", "Plain", _app.ConnectBale)));
         if (S.ChatUid != "") Add("نشست بله", "ورود شما به بله فقط روی همین رایانه نگه داشته می‌شود.", Ui.Row(10, Ui.B("باز کردن بله", "Plain", _app.ConnectBale), Ui.B("خروج و پاک کردن", "Plain", () => { if (MessageBox.Show(this, "نشست بله از برق‌بان پاک شود؟ برای بررسی خودکار باید دوباره وارد شوید.", "برق‌بان", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No, MessageBoxOptions.RightAlign | MessageBoxOptions.RtlReading) == MessageBoxResult.Yes) { _app.DisconnectBale(); Rebuild(); } })));
         Close("پیام‌های بله");
         var face = new System.Windows.Shapes.Ellipse { Width = 52, Height = 52, FlowDirection = FlowDirection.LeftToRight, Fill = new ImageBrush(new BitmapImage(new Uri("pack://application:,,,/cyphrys.png"))) }; RenderOptions.SetBitmapScalingMode(face, BitmapScalingMode.HighQuality);

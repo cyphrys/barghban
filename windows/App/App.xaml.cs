@@ -71,13 +71,15 @@ public partial class App : Application
         if (_checking || !State.Enabled) return; _checking = true; State.LastTry = DateTimeOffset.UtcNow; _nextCheck = DateTimeOffset.UtcNow.AddMinutes(5);
         try
         {
-            var (r, found) = await BaleWindow.Check(Store.Dir, State.NameEnding, State.ChatUid); var now = DateTimeOffset.UtcNow;
+            var (who, chat) = (State.NameEnding, State.ChatUid); var (r, found) = await BaleWindow.Check(Store.Dir, who, chat); var now = DateTimeOffset.UtcNow;
             if (!State.Enabled) return; // switched off meanwhile
-            if (r == ReadResult.Ok) State.LastOk = now; if (found.Count > 0) Accept(found);
+            if (who != State.NameEnding || chat != State.ChatUid) { _nextCheck = now; return; } // another subscriber was chosen meanwhile: look again for that one
+            if (r is ReadResult.Ok or ReadResult.Empty) State.LastOk = now; if (found.Count > 0) Accept(found);
             Describe(r); Store.Log("بررسی بله: " + CheckText); Tell(r, now);
             // After a failure: three quick tries, then once an hour.
-            _nextCheck = now.AddMinutes(r == ReadResult.Ok ? 1 : r == ReadResult.LoginNeeded || _fails > 3 ? 60 : 5);
+            _nextCheck = now.AddMinutes(r is ReadResult.Ok or ReadResult.Empty ? 1 : r is ReadResult.OnlyOthers or ReadResult.Unreadable ? 180 : r == ReadResult.LoginNeeded || _fails > 3 ? 60 : 5);
         }
+        catch (Exception x) { Store.Log("خطای داخلی: " + x.GetType().Name); Describe(ReadResult.Failed); Tell(ReadResult.Failed, DateTimeOffset.UtcNow); } // never silent: the user has to know Bale was not read
         finally { _checking = false; Slim(); }
     }
     /// Gives the memory of a closed window or a finished check back to Windows.
@@ -86,8 +88,8 @@ public partial class App : Application
     /// A check that keeps failing must not stay hidden behind a tray icon.
     void Tell(ReadResult r, DateTimeOffset now)
     {
-        if (r == ReadResult.Ok) { _fails = 0; _told = default; return; }
-        if ((++_fails < 3 && r == ReadResult.Failed) || now - _told < TimeSpan.FromHours(3)) return;
+        if (r is ReadResult.Ok or ReadResult.Empty) { _fails = 0; _told = default; return; }
+        if ((++_fails < 3 && r == ReadResult.Failed) || now - _told < TimeSpan.FromHours(r is ReadResult.OnlyOthers or ReadResult.Unreadable ? 24 : 3)) return;
         _told = now; _tray?.ShowBalloonTip(20000, "برق‌بان خاموشی‌ها را نمی‌بیند", CheckText + ". تا آن زمان، خاموشی را دستی اضافه کنید.", WF.ToolTipIcon.Warning);
     }
     void Accept(List<Outage> found)
@@ -104,22 +106,32 @@ public partial class App : Application
     }
     void Describe(ReadResult? r)
     {
-        CheckBad = r is ReadResult.LoginNeeded or ReadResult.Failed or ReadResult.NotConnected or ReadResult.Unreadable;
+        CheckBad = r is ReadResult.LoginNeeded or ReadResult.Failed or ReadResult.NotConnected or ReadResult.Unreadable or ReadResult.OnlyOthers;
         CheckText = r switch
         {
             ReadResult.NotConnected => "هنوز به بله وصل نشده‌اید", ReadResult.LoginNeeded => "نشست بله بسته شده؛ دوباره وارد شوید", ReadResult.Failed => "بررسی بله ممکن نشد؛ دوباره تلاش می‌شود", ReadResult.Unreadable => "گفت‌وگو باز شد ولی پیام خاموشی خوانده نشد؛ خودتان بله را ببینید",
+            ReadResult.OnlyOthers => $"پیام‌های خاموشی به نام «{Who.Show(State.NameEnding)}» نیست؛ در تنظیمات، مشترک را از پیام‌ها انتخاب کنید", ReadResult.Empty => "بله بررسی شد؛ در این گفت‌وگو هنوز پیام خاموشی نیست" + NextText(),
             ReadResult.Ok => (State.Outages.Any(o => o.Source == OutageSource.Bale && o.End > DateTimeOffset.UtcNow) ? "پیام خاموشی از بله خوانده شد" : "بله بررسی شد؛ پیام تازه‌ای نبود") + NextText(),
             _ => "در انتظار نخستین بررسی امروز"
         };
     }
 
+    BaleWindow? _bale;
     public async void ConnectBale()
     {
-        var w = new BaleWindow(Store.Dir, State.NameEnding, hidden: false) { Owner = _main };
-        w.Pinned += (uid, found) => { State.ChatUid = uid; State.LastOk = DateTimeOffset.UtcNow; Accept(found); Describe(ReadResult.Ok); Store.Log("گفت‌وگوی ربات برق ذخیره شد"); _main?.Rebuild(); };
+        if (_bale is not null) { _bale.Activate(); return; }
+        var w = _bale = new BaleWindow(Store.Dir, State.NameEnding, hidden: false) { Owner = _main }; w.Closed += (_, _) => _bale = null;
+        w.Pinned += (uid, who, found) => { SetWho(who); State.ChatUid = uid; State.LastOk = DateTimeOffset.UtcNow; Accept(found); _fails = 0; _told = default; Describe(found.Count > 0 ? ReadResult.Ok : ReadResult.Empty); Store.Log("گفت‌وگوی ربات برق ذخیره شد"); _main?.Rebuild(); };
         State.DeleteBale = false; w.Show();
         try { await w.Start(State.ChatUid); w.WatchForPin(); }
         catch (Exception x) when (x is Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException or System.Runtime.InteropServices.COMException or IOException) { w.Close(); CheckText = "پنجرهٔ بله باز نشد؛ Microsoft Edge WebView2 را به‌روز کنید"; CheckBad = true; }
+    }
+    /// Another subscriber: coming outages of the old one go, and Bale is read again right away instead of after the planned days.
+    public void SetWho(string who)
+    {
+        if (who == State.NameEnding) return; State.NameEnding = who; var now = DateTimeOffset.UtcNow;
+        State.Outages.RemoveAll(o => o.Source == OutageSource.Bale && o.Start > now && !Who.Match(who, o.Subscriber, o.Bill));
+        State.LastOk = null; _nextCheck = now.AddSeconds(2); Store.Save();
     }
     public void DisconnectBale()
     {

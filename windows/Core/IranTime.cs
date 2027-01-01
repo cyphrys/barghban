@@ -13,9 +13,9 @@ public static class IranTime
     public static bool TryToUtc(int y, int m, int d, int hour, int minute, out DateTimeOffset utc)
     {
         utc = default;
-        if (y is < 1400 or > 1500 || m is < 1 or > 12 || d < 1 || d > Cal.GetDaysInMonth(y, m)) return false;
+        var west = y is >= 2021 and <= 2100; if (!(west || y is >= 1400 and <= 1500) || m is < 1 or > 12 || d < 1 || d > (west ? DateTime.DaysInMonth(y, m) : Cal.GetDaysInMonth(y, m))) return false;
         if (minute is < 0 or > 59 || hour is < 0 or > 24 || (hour == 24 && minute != 0)) return false;
-        var wall = Cal.ToDateTime(y, m, d, 0, 0, 0, 0).AddHours(hour).AddMinutes(minute);
+        var wall = (west ? new DateTime(y, m, d) : Cal.ToDateTime(y, m, d, 0, 0, 0, 0)).AddHours(hour).AddMinutes(minute);
         utc = new DateTimeOffset(wall, Offset).ToUniversalTime();
         return true;
     }

@@ -40,7 +40,30 @@ class CoreTest {
         assertEquals(listOf(8, 11, 14, 17, 20), checks(27, 27) { emptyList() }.map { it.atZone(abroad).hour }); assertEquals(1, checks(27, 28) { listOf(b(28, 9)) }.size)
         assertTrue(checks(20, 21) { listOf(b(20, 13), b(22, 13)) }.any { day(it) == 21 })
     }
-    @Test fun unreadableChat() { assertFalse(Parser.unreadable(listOf(msg), "مونه")); assertFalse(Parser.unreadable(listOf(msg.replace("**مونه", "**دیگر")), "مونه")); for (m in listOf(msg.replace("ساعت شروع", "زمان آغاز"), msg.replace("مشترک محترم", "مشترک گرامی"))) assertTrue(Parser.unreadable(listOf(m), "مونه")); assertTrue(Parser.unreadable(emptyList(), "مونه")) }
+    @Test fun unreadableChat() {
+        val other = msg.replace("**مونه", "**دیگر").replace("12*****89", "55*****10"); val twin = msg.replace("12*****89", "77*****31")
+        for (l in listOf(listOf(msg), listOf(other), emptyList(), listOf(msg.replace("ساعت شروع", "زمان آغاز")))) assertFalse(Parser.unreadable(l, "مونه"))
+        assertTrue(Parser.unreadable(listOf(msg.replace("15:00", "سه").replace("17:00", "پنج")), "مونه")); assertTrue(Parser.onlyOthers(listOf(msg, other), "شهرستان")); assertFalse(Parser.onlyOthers(listOf(msg, other), "مونه"))
+        assertEquals(listOf("**مونه", "**دیگر"), Parser.people(listOf(msg, other, msg)).map { it.entry }); assertEquals(listOf("77*****31", "12*****89"), Parser.people(listOf(msg, twin)).map { it.entry })
+        assertFalse(Parser.unreadable(listOf(msg, "اطلاعیه: خاموشی‌ها از تاریخ 1405/10/06 کمتر می‌شود. ساعت کاری تغییر نکرد."), "مونه"))
+        assertEquals(listOf(Who.ALL), Parser.people(listOf("قطع برق 1405/10/06 ساعت 15:00 تا 17:00")).map { it.entry })
+        assertEquals(1, Parser.parsePasted(other, "مونه").size); assertEquals(1, Parser.parsePasted("1405/10/06 15:00 17:00", "").size); assertEquals("مونه", Who.clean(" ****مونه ")); for (t in listOf("*", "م", "12")) assertEquals("", Who.clean(t))
+        assertEquals(2, Parser.merge(Parser.parse(msg, "*"), Parser.parse(other.replace("15:00", "16:00").replace("17:00", "18:00"), "*"), i("2026-12-27T06:00:00Z")).size)
+    }
+    /** The same messages and answers as the Windows tests. */
+    @Test fun manyWordings() {
+        val wrong = ArrayList<String>(); val parts = javaClass.getResource("/messages.txt")!!.readText().replace("\r", "").split("\n### ").drop(1); assertEquals(39, parts.size)
+        for (part in parts) {
+            val head = part.substringBefore('\n').split('|').map { it.trim() }; val body = part.substringAfter('\n').trim()
+            val want = head[2].split(';').filter { it.isNotBlank() }.map { x -> val v = Regex("[0-9]+").findAll(x).map { it.value.toLong() }.toList(); val day = IranTime.toInstant(v[0].toInt(), v[1].toInt(), v[2].toInt(), 0, 0)!!; day.plusSeconds(v[3] * 3600 + v[4] * 60) to day.plusSeconds(v[5] * 3600 + v[6] * 60) }
+            for (t in listOf(body, Fa.digits(body))) { val got = Parser.parse(t, head[1]).map { it.start to it.end }; if (got != want) wrong += "${head[0]}: $got" }
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+    @Test fun scrambledMessages() {
+        val bits = listOf("قطع برق", "خاموشی", "1405/10/06", "15:00", "تا", "ساعت", "شروع", "پایان", ":", "-", "و", "مشترک محترم:", "**", "مونه", "\n", " ", "6 دی", "99:99", "\uD800", "🔌", "نام", "12", "."); val r = java.util.Random(7)
+        repeat(20_000) { val t = (0..r.nextInt(40)).joinToString("") { bits[r.nextInt(bits.size)] }; for (o in Parser.parse(t, "*") + Parser.parsePasted(t, "مونه")) assertTrue(t, o.end > o.start && o.end.epochSecond - o.start.epochSecond <= 16 * 3600); Parser.unreadable(listOf(t), "مونه"); Parser.people(listOf(t)) }
+    }
     @Test fun overnightAndPairs() { p(msg.replace("15:00", "23:00").replace("17:00", "01:00"))[0].let { assertEquals(7200, it.end.epochSecond - it.start.epochSecond) }; assertEquals(2, p(msg.replace("علت قطع", "ساعت شروع قطع برق: 20:00\nساعت پایان قطع برق: 22:00\nعلت قطع")).size) }
     @Test fun summerGap() { assertEquals("۱۴:۳۰", IranTime.local(p(msg.replace("1405/10/06", "1405/04/24"))[0].start, abroad)) }
     @Test fun merge() { val now = i("2026-12-27T06:00:00Z"); val moved = p(msg.replace("15:00", "16:00").replace("17:00", "18:00")); val eve = p(msg.replace("15:00", "20:00").replace("17:00", "22:00")); assertEquals(1, Parser.merge(o, o, now).size); val both = o + moved; val one = Parser.merge(emptyList(), both, now).single(); assertEquals(moved[0].start, one.start); assertTrue(Parser.merge(listOf(one.copy(muted = true)), both, now).single().muted); assertEquals(moved[0].start, Parser.merge(o, moved, now).single().start); assertEquals(2, Parser.merge(o, eve, now).size); assertTrue(Parser.merge(listOf(o[0].copy(skipped = true, muted = true)), o, now)[0].let { it.skipped && it.muted }); assertEquals(2, Parser.merge(listOf(o[0].copy(manual = true)), moved, now).size) }
